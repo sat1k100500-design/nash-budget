@@ -232,7 +232,7 @@ table.edit td input[type="month"] { min-width: 140px; }
   table.plan tr.closing { background: color-mix(in srgb, var(--good) 7%, var(--surface)); }
 }
 
-.kpi-more summary { list-style: none; cursor: pointer; }
+.kpi-more summary { list-style: none; cursor: pointer; color: inherit; }
 .kpi-more summary::-webkit-details-marker { display: none; }
 .kpi-more .more { color: var(--accent); margin-left: 4px; white-space: nowrap; }
 .kpi-more .more::after { content: " ▾"; }

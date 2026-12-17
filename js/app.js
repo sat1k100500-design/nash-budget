@@ -414,7 +414,7 @@ function viewPerson(id, c) {
       <h1><i class="dot big" style="background:var(--pc)"></i>${esc(p.name)}</h1>
       <label class="month">Месяц <input type="month" value="${state.month}" data-action-change="month"></label>
     </div>
-    ${planRow.month !== state.month ? `<p class="muted small">План начинается с ${esc(E.monthLabel(planRow.month))} — плановые цифры ниже за этот месяц, факт — за выбранный.</p>` : ''}
+    ${planRow.month !== state.month ? `<p class="muted small">План стартует: ${esc(E.monthLabel(planRow.month))} — плановые цифры ниже за него, факт — за выбранный.</p>` : ''}
     <div class="kpis">
       ${kpi('Доход (план)', money(r.income), `факт: ${money(act.income)}`)}
       ${kpi('Расходы (план)', money(r.expenses), `факт: ${money(act.expense)}`, act.expense > r.expenses ? 'neg' : '')}
