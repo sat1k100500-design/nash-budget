@@ -61,7 +61,11 @@ async function load() {
     } catch (e) {
       const cache = store.get('nb.cache');
       if (cache) { state.data = normalize(JSON.parse(cache)); setStatus(`Офлайн-копия (${e.message})`, 'warn'); }
-      else { setStatus(e.message, 'err'); state.tab = 'settings'; }
+      else {
+        const hint = e.status === 404 ? 'Токен не видит репозиторий: в настройках токена выберите Only select repositories → nash-budget-data и Contents: Read and write'
+          : e.status === 401 ? 'Токен неверный или истёк — создайте новый' : e.message;
+        setStatus(hint, 'err'); state.tab = 'settings';
+      }
     }
   } else {
     const local = store.get('nb.local');
