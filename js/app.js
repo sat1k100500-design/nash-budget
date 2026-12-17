@@ -33,10 +33,6 @@ const state = {
   status: '',
   statusKind: '',
   removed: new Set(),
-  report: null,
-  reports: [],
-  reportName: 'latest.md',
-  run: null,
 };
 let saveTimer = null;
 
@@ -82,7 +78,6 @@ async function load() {
     }
   }
   render();
-  if (state.mode === 'github') loadReport();
 }
 
 function normalize(d) {
@@ -127,19 +122,6 @@ async function save(retry = true) {
   }
 }
 
-async function loadReport(name = state.reportName) {
-  if (state.mode !== 'github') return;
-  try {
-    state.reportName = name;
-    const [{ text }, list] = await Promise.all([G.readFile(`reports/${name}`), G.listDir('reports')]);
-    state.report = text;
-    state.reports = list.filter((f) => f.name.endsWith('.md') && f.name !== 'latest.md').map((f) => f.name).sort().reverse();
-  } catch (e) {
-    state.report = e.status === 404 ? null : `Не удалось загрузить отчёт: ${e.message}`;
-  }
-  if (state.tab === 'gemini') render();
-}
-
 // ---------- расчёты ----------
 function calc() {
   const d = state.data;
@@ -153,7 +135,7 @@ function tabs() {
   const t = [['overview', 'Обзор']];
   if (state.data) {
     for (const p of people()) t.push([`person:${p.id}`, p.name]);
-    t.push(['debts', 'Долги'], ['plan', 'План'], ['journal', 'Журнал'], ['gemini', 'Gemini']);
+    t.push(['debts', 'Долги'], ['plan', 'План'], ['journal', 'Журнал']);
   }
   t.push(['settings', 'Настройки']);
   return t;
@@ -176,7 +158,6 @@ function render() {
     else if (state.tab === 'debts') html = viewDebts(c);
     else if (state.tab === 'plan') html = viewPlan(c);
     else if (state.tab === 'journal') html = viewJournal();
-    else if (state.tab === 'gemini') html = viewGemini();
     else html = viewOverview(c);
   }
   $('#view').innerHTML = html;
@@ -209,6 +190,19 @@ function describeAlloc(a) {
 function txForAlloc(a, who) {
   const map = { emergency: 'save', savings: 'save', reserve: 'reserve', pay: 'debt', close: 'debt' };
   return { type: map[a.to], debtId: a.debtId, amount: a.amount, who, category: a.to === 'savings' ? 'Накопления' : a.to === 'emergency' ? 'Подушка' : '' };
+}
+
+// Плитка «Платежи по долгам» — раскрывается и показывает, из чего состоит сумма.
+function debtKpi(costs, logged = null) {
+  const total = costs.reduce((a, c) => a + c.amount, 0);
+  const names = [...new Set(costs.map((c) => debtById(c.debtId)?.name || c.debtId))];
+  return `<details class="kpi kpi-more"><summary>
+      <div class="kpi-label">Платежи по долгам <span class="more">что входит</span></div>
+      <div class="kpi-value">${money(total)}</div>
+      <div class="kpi-sub">${names.length ? esc(names.join(', ')) : 'нет'}</div></summary>
+    <ul class="breakdown">${costs.map((c) => `<li><span>${describeCost(c)}</span><b>${money(c.amount)}</b></li>`).join('')}</ul>
+    <p class="muted small">Обязательный минимум месяца: проценты по кредитам (тело долга от них не уменьшается) и платежи по графику (налог, рассрочка). Досрочное погашение сюда не входит — оно в «Что сделать».${logged != null ? ` В журнале за месяц: ${money(logged)}.` : ''}</p>
+  </details>`;
 }
 
 function kpi(label, value, sub = '', cls = '') {
@@ -245,7 +239,7 @@ function viewOverview(c) {
   <div class="kpis">
     ${kpi('Доход вместе', money(income), s.incomeMode === 'min' ? 'по минимуму' : 'обычный')}
     ${kpi('Расходы на жизнь', money(exp))}
-    ${kpi('Платежи по долгам', money(dc), 'проценты + графики')}
+    ${debtKpi(Object.values(row.people).flatMap((p) => p.costs))}
     ${kpi('Свободно на погашение', money(free), '', free < 0 ? 'neg' : 'pos')}
   </div>
   ${checklist(row)}
@@ -420,10 +414,11 @@ function viewPerson(id, c) {
       <h1><i class="dot big" style="background:var(--pc)"></i>${esc(p.name)}</h1>
       <label class="month">Месяц <input type="month" value="${state.month}" data-action-change="month"></label>
     </div>
+    ${planRow.month !== state.month ? `<p class="muted small">План начинается с ${esc(E.monthLabel(planRow.month))} — плановые цифры ниже за этот месяц, факт — за выбранный.</p>` : ''}
     <div class="kpis">
       ${kpi('Доход (план)', money(r.income), `факт: ${money(act.income)}`)}
       ${kpi('Расходы (план)', money(r.expenses), `факт: ${money(act.expense)}`, act.expense > r.expenses ? 'neg' : '')}
-      ${kpi('Платежи по долгам', money(r.debtCosts), `в журнале: ${money(act.debt)}`)}
+      ${debtKpi(r.costs, act.debt)}
       ${kpi('Остаётся', money(r.free), s.joint ? 'идёт в общий котёл' : 'на свои долги', r.free < 0 ? 'neg' : 'pos')}
     </div>
 
@@ -604,26 +599,6 @@ function viewJournal() {
     ${journalList(list, `Записи: ${E.monthLabel(state.month)}`)}`;
 }
 
-// ---------- GEMINI ----------
-function viewGemini() {
-  if (state.mode !== 'github') {
-    return `<h1>Анализ Gemini</h1><section class="card"><p>Анализ работает через GitHub Action в репозитории с данными. Подключите GitHub в «Настройках».</p></section>`;
-  }
-  const run = state.run;
-  const runInfo = run ? `<span class="pill ${run.conclusion === 'success' ? 'ok' : run.status !== 'completed' ? '' : 'bad'}">${run.status === 'completed' ? (run.conclusion === 'success' ? 'готово ✓' : 'ошибка: ' + esc(run.conclusion)) : 'Gemini думает…'}</span>` : '';
-  let body;
-  if (state.report == null) body = '<p class="muted">Отчётов ещё нет — нажмите «Запустить анализ».</p>';
-  else if (window.marked && window.DOMPurify) body = window.DOMPurify.sanitize(window.marked.parse(state.report));
-  else body = `<pre>${esc(state.report)}</pre>`;
-  return `<div class="card-h top"><h1>Анализ Gemini</h1>${runInfo}</div>
-    <section class="card controls">
-      <button class="btn primary" data-action="gemini">Запустить анализ сейчас</button>
-      <select data-action-change="report"><option value="latest.md">Последний отчёт</option>${state.reports.map((r) => `<option value="${esc(r)}"${r === state.reportName ? ' selected' : ''}>${esc(r.replace('.md', ''))}</option>`).join('')}</select>
-      <span class="muted small">Автоматически — каждый понедельник. Gemini видит ваши цифры, план и журнал; ключ хранится в секретах GitHub.</span>
-    </section>
-    <article class="card report">${body}</article>`;
-}
-
 // ---------- НАСТРОЙКИ ----------
 function viewSettings() {
   const cfg = G.getCfg();
@@ -632,7 +607,7 @@ function viewSettings() {
   return `<h1>Настройки</h1>
   <section class="card">
     <div class="card-h"><h2>Подключение к GitHub</h2><span class="pill ${state.mode === 'github' ? 'ok' : ''}">${state.mode === 'github' ? 'подключено' : state.mode === 'local' ? 'локальный режим' : 'не подключено'}</span></div>
-    <p class="muted small">Данные лежат в <b>приватном</b> репозитории. Нужен fine-grained токен только к нему: Contents — Read and write, Actions — Read and write. Инструкция — в README.</p>
+    <p class="muted small">Данные лежат в <b>приватном</b> репозитории. Нужен fine-grained токен только к нему с правом Contents — Read and write. Инструкция — в README.</p>
     <form class="form-grid" data-form="connect">
       <label>Репозиторий с данными<input name="repo" value="${esc(cfg.repo || G.DEFAULT_REPO)}" placeholder="owner/name"></label>
       <label>Токен<input name="token" type="password" value="${esc(cfg.token || '')}" placeholder="github_pat_…" autocomplete="off"></label>
@@ -695,7 +670,6 @@ function parseVal(el) {
 document.addEventListener('change', (e) => {
   const el = e.target;
   if (el.dataset.actionChange === 'month') { state.month = el.value || E.monthKey(); render(); return; }
-  if (el.dataset.actionChange === 'report') { loadReport(el.value); return; }
   if (el.dataset.actionChange === 'import') { importFile(el.files[0]); return; }
   if (el.closest('form[data-form="tx"]') && el.name === 'type') { syncTxForm(el.form); return; }
   if (!el.dataset.path || !state.data) return;
@@ -710,7 +684,7 @@ document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-action]');
   if (!el || el.tagName === 'INPUT' || el.tagName === 'SELECT') return;
   const a = el.dataset.action;
-  if (a === 'tab') { state.tab = el.dataset.tab; store.set('nb.tab', state.tab); history.replaceState(null, '', '#' + state.tab); render(); window.scrollTo(0, 0); if (state.tab === 'gemini' && !state.report) loadReport(); return; }
+  if (a === 'tab') { state.tab = el.dataset.tab; store.set('nb.tab', state.tab); history.replaceState(null, '', '#' + state.tab); render(); window.scrollTo(0, 0); return; }
   if (a === 'add') { getPath(state.data, el.dataset.path).push(TPL[el.dataset.tpl]()); changed(); render(); return; }
   if (a === 'del') {
     if (el.dataset.confirm && !confirm(el.dataset.confirm)) return;
@@ -729,7 +703,6 @@ document.addEventListener('click', async (e) => {
     addTx({ date: t.date && t.date <= todayISO() ? t.date : todayISO(), who: t.who, type: t.type, amount: Number(amount.replace(',', '.')), currency: t.currency || 'PLN', debtId: t.debtId, category: t.category || '', note: 'по плану' });
     return;
   }
-  if (a === 'gemini') return runGemini();
   if (a === 'export') return exportJSON();
   if (a === 'reload') return load();
   if (a === 'blank') { state.mode = 'local'; state.data = BLANK(); changed(); state.tab = 'overview'; render(); return; }
@@ -792,31 +765,6 @@ async function importFile(file) {
     state.tab = 'overview';
     render();
   } catch (err) { alert('Не получилось прочитать файл: ' + err.message); }
-}
-
-async function runGemini() {
-  try {
-    if (state.mode === 'github' && saveTimer) await save();
-    await G.dispatchWorkflow();
-    state.run = { status: 'queued' };
-    render();
-    const startedAt = Date.now();
-    await new Promise((r) => setTimeout(r, 6000));
-    while (Date.now() - startedAt < 4 * 60e3) {
-      const run = await G.latestRun();
-      if (run && new Date(run.created_at).getTime() > startedAt - 60e3) {
-        state.run = run;
-        if (state.tab === 'gemini') render();
-        if (run.status === 'completed') break;
-      }
-      await new Promise((r) => setTimeout(r, 8000));
-    }
-    await loadReport('latest.md');
-  } catch (e) {
-    alert(`Не получилось запустить: ${e.message}\nПроверьте, что у токена есть право Actions: Read and write.`);
-    state.run = null;
-    render();
-  }
 }
 
 window.addEventListener('beforeunload', (e) => { if (saveTimer) { e.preventDefault(); e.returnValue = ''; } });

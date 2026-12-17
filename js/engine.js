@@ -1,5 +1,5 @@
 // Расчётное ядро: месячный бюджет, остатки долгов и план погашения.
-// Чистые функции без DOM — используется и в браузере, и в GitHub Action (Gemini-анализ).
+// Чистые функции без DOM.
 
 export const DEBT_KINDS = {
   revolving: 'С процентами (кредитка, можно частями)',
@@ -128,7 +128,12 @@ export function simulate(data, { today = new Date(), maxMonths = 48, extra = tru
 
   const debts = (data.debts || []).map((d) => {
     const st = debtStatus(d, journal, s);
-    return { d, rem: st.remaining, acc: st.reserved, pending: st.pending.map((p) => ({ ...p })), closed: st.remaining <= 0.01 ? 'уже' : null };
+    // Платежи по графику между «сейчас» и началом плана (напр. 23.12, когда план с января)
+    // платятся из денег текущего месяца — в план их не переносим. Просроченные (раньше текущего месяца) — переносим.
+    const prePlan = st.pending.filter((p) => monthOf(p.date) >= nowM && monthOf(p.date) < start);
+    const rem = st.remaining - sum(prePlan, (p) => p.amount);
+    const pending = st.pending.filter((p) => !prePlan.includes(p)).map((p) => ({ ...p }));
+    return { d, rem, acc: st.reserved, pending, closed: rem <= 0.01 ? 'уже' : null };
   });
   let emergency = savingsBalance(data);
   let savings = 0;

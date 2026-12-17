@@ -206,14 +206,6 @@ summary { cursor: pointer; color: var(--accent); font-size: 14px; }
 .tip .tt { border-top: 1px solid var(--line); padding-top: 4px; margin-top: 5px; }
 .tip .tt span:first-child { margin-left: 0; font-weight: 400; color: var(--muted); }
 
-.report { font-size: 15px; line-height: 1.6; }
-.report h1 { font-size: 20px; }
-.report h2 { font-size: 17px; margin: 18px 0 6px; display: block; }
-.report h3 { font-size: 15px; margin: 14px 0 4px; }
-.report table { font-size: 13.5px; margin: 8px 0; display: block; overflow-x: auto; }
-.report th, .report td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; }
-.report ul, .report ol { padding-left: 22px; }
-.report pre { white-space: pre-wrap; }
 
 @media (max-width: 560px) {
   .hero-v { font-size: 26px; }
@@ -239,3 +231,12 @@ table.edit td input[type="month"] { min-width: 140px; }
   table.plan td.alloc { display: block; min-width: 0; order: 9; border-top: 1px solid var(--line); margin-top: 6px; padding-top: 8px; }
   table.plan tr.closing { background: color-mix(in srgb, var(--good) 7%, var(--surface)); }
 }
+
+.kpi-more summary { list-style: none; cursor: pointer; }
+.kpi-more summary::-webkit-details-marker { display: none; }
+.kpi-more .more { color: var(--accent); margin-left: 4px; white-space: nowrap; }
+.kpi-more .more::after { content: " ▾"; }
+.kpi-more[open] .more::after { content: " ▴"; }
+.kpi-more[open] { grid-column: 1 / -1; }
+.breakdown { list-style: none; margin: 10px 0 4px; padding: 0; font-size: 14px; }
+.breakdown li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }

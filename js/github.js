@@ -1,9 +1,7 @@
 // Тонкая обёртка над GitHub REST API: чтение/запись файлов приватного репозитория с данными
-// и запуск GitHub Action с Gemini-анализом.
 
 export const DEFAULT_REPO = 'sat1k100500-design/nash-budget-data';
 export const DATA_PATH = 'data/budget.json';
-export const WORKFLOW = 'gemini.yml';
 const API = 'https://api.github.com';
 
 export function getCfg() {
@@ -59,18 +57,4 @@ export async function writeFile(path, text, sha, message) {
     body: JSON.stringify({ message, content: b64encode(text), ...(sha ? { sha } : {}) }),
   });
   return j.content.sha;
-}
-export async function listDir(path) {
-  try { return await gh(`/repos/${repo()}/contents/${path}`); } catch (e) { if (e.status === 404) return []; throw e; }
-}
-export async function defaultBranch() {
-  return (await gh(`/repos/${repo()}`)).default_branch || 'main';
-}
-export async function dispatchWorkflow() {
-  const ref = await defaultBranch();
-  await gh(`/repos/${repo()}/actions/workflows/${WORKFLOW}/dispatches`, { method: 'POST', body: JSON.stringify({ ref }) });
-}
-export async function latestRun() {
-  const j = await gh(`/repos/${repo()}/actions/workflows/${WORKFLOW}/runs?per_page=1`);
-  return j.workflow_runs?.[0] || null;
 }
